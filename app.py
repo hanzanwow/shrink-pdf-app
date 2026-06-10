@@ -6,6 +6,7 @@ thread so the window stays responsive.
 """
 
 import os
+import queue
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -65,6 +66,11 @@ class ShrinkApp:
         )
         self.status.pack(pady=(4, 12))
 
+        # Worker threads hand results back through this queue; only the main
+        # thread (via _poll_queue) ever touches Tk widgets.
+        self.queue: "queue.Queue" = queue.Queue()
+        self.root.after(100, self._poll_queue)
+
     # --- event handlers -------------------------------------------------
     def on_drop(self, event) -> None:
         self.process(parse_dropped_path(event.data))
@@ -90,20 +96,37 @@ class ShrinkApp:
         threading.Thread(target=self._work, args=(path,), daemon=True).start()
 
     def _work(self, path: str) -> None:
+        # Runs on a worker thread — must not touch Tk. Push the result to the
+        # queue and let _poll_queue handle the UI on the main thread.
         try:
             report = core.shrink_pdf_inplace(path)
         except Exception as exc:  # noqa: BLE001 - surfaced to the user
-            self.root.after(0, self._finish_error, str(exc))
+            self.queue.put(("error", str(exc)))
             return
-        self.root.after(0, self._finish_ok, path, report)
+        self.queue.put(("ok", path, report))
 
     # --- callbacks on the UI thread ------------------------------------
+    def _poll_queue(self) -> None:
+        try:
+            while True:
+                msg = self.queue.get_nowait()
+                if msg[0] == "ok":
+                    self._finish_ok(msg[1], msg[2])
+                else:
+                    self._finish_error(msg[1])
+        except queue.Empty:
+            pass
+        self.root.after(100, self._poll_queue)
+
     def _finish_ok(self, path: str, report: "core.Report") -> None:
         self.busy = False
-        self.set_status(
-            f"เสร็จ!  {report.before_mb:.1f} MB → {report.after_mb:.1f} MB"
-            f"\n{os.path.basename(path)}"
-        )
+        name = os.path.basename(path)
+        if report.replaced:
+            self.set_status(
+                f"เสร็จ!  {report.before_mb:.1f} MB → {report.after_mb:.1f} MB\n{name}"
+            )
+        else:
+            self.set_status(f"ไฟล์นี้เล็กที่สุดแล้ว ไม่เปลี่ยนแปลง\n{name}")
 
     def _finish_error(self, message: str) -> None:
         self.busy = False

@@ -23,6 +23,8 @@ PyInstaller bundles the Python interpreter + all dependencies into one `ShrinkPD
 - **Controls:** none. Drag in → compress immediately with fixed defaults `max_px=900`,
   `quality=70`.
 - **Output:** overwrite the original file in place, same filename. **No backup kept.**
+  Refinement from scrutiny: only overwrite when the result is actually smaller; a PDF that
+  gains nothing (vector/text-only, already optimised) is left untouched (`Report.replaced=False`).
 - **Batch:** one file at a time.
 - **Project location:** `C:\Users\natoo\Downloads\shrink-pdf-app`.
 

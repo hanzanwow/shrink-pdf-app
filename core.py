@@ -23,6 +23,7 @@ class Report:
     after_bytes: int
     saved_image_bytes: int
     images_skipped: int
+    replaced: bool = True  # for in-place: was the original actually overwritten?
 
     @property
     def before_mb(self) -> float:
@@ -93,5 +94,13 @@ def shrink_pdf_inplace(path: str, max_px: int = DEFAULT_MAX_PX,
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
-    os.replace(tmp, path)
+
+    if report.after_bytes < report.before_bytes:
+        os.replace(tmp, path)
+    else:
+        # Shrinking gave no gain (e.g. a vector/text-only or already-optimised
+        # PDF). Don't destroy the original for nothing — keep it as-is.
+        os.remove(tmp)
+        report.replaced = False
+        report.after_bytes = report.before_bytes
     return report

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 # Make the project root importable so `import core` works when running pytest.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -87,3 +87,21 @@ def test_shrink_pdf_inplace_leaves_original_intact_on_failure(tmp_path):
 
     assert target.read_bytes() == original, "original must be untouched on failure"
     assert _tmp_leftovers(tmp_path) == [], "temp file must be cleaned up on failure"
+
+
+def test_shrink_pdf_inplace_never_grows_the_file(tmp_path):
+    # A PDF with no images: shrinking cannot help, so it must not be replaced
+    # with a larger (or equal) file. Original must stay byte-identical.
+    target = tmp_path / "vector.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    with open(target, "wb") as f:
+        writer.write(f)
+    original = target.read_bytes()
+
+    report = core.shrink_pdf_inplace(str(target))
+
+    assert target.stat().st_size <= len(original), "must never grow the file"
+    if not report.replaced:
+        assert target.read_bytes() == original, "untouched when there is no gain"
+    assert _tmp_leftovers(tmp_path) == []
